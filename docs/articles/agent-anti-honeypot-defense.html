@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark"><title>当自动化安全 Agent 遇上反制型蜜罐：防御架构与对抗思考 · Void Prompt</title><meta name="description" content="拆解面向自动化安全 Agent 的五类反制蜜罐投递面，以及从环境净化、独立只读审查到 Linux 无守护进程沙箱与小内存部署的纵深防御设计。"><meta name="referrer" content="strict-origin-when-cross-origin"><link rel="canonical" href="https://nullinject.github.io/articles/agent-anti-honeypot-defense.html"><meta property="og:type" content="article"><meta property="og:title" content="当自动化安全 Agent 遇上反制型蜜罐：防御架构与对抗思考 · Void Prompt"><meta property="og:description" content="拆解面向自动化安全 Agent 的五类反制蜜罐投递面，以及从环境净化、独立只读审查到 Linux 无守护进程沙箱与小内存部署的纵深防御设计。"><meta property="og:url" content="https://nullinject.github.io/articles/agent-anti-honeypot-defense.html"><meta property="og:locale" content="zh_CN"><link rel="icon" href="../assets/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="../assets/site.css?v=b2fcee343f4e"><script src="../assets/site.js" defer></script><script type="module" src="../assets/analytics.js" data-analytics-site="https://nullinject.goatcounter.com" data-production-host="nullinject.github.io" data-page-path="/articles/agent-anti-honeypot-defense.html" data-counter-paths="[&quot;/&quot;,&quot;/projects.html&quot;,&quot;/articles.html&quot;,&quot;/about.html&quot;,&quot;/articles/agent-anti-honeypot-defense.html&quot;,&quot;/articles/role-induction.html&quot;,&quot;/articles/rag-injection.html&quot;,&quot;/articles/skill-supply-chain.html&quot;]"></script></head>
+<body><a class="skip-link" href="#main">跳到正文</a><div class="site-wrap"><header class="site-header"><a class="brand" href="../index.html" aria-label="Void Prompt 首页"><span>nullinject</span><span class="handle">Void Prompt</span></a><nav class="nav" aria-label="主导航"><a href="../index.html">首页</a><a href="../projects.html">项目</a><a href="../articles.html" aria-current="page">文章</a><a href="../about.html">关于</a><a class="nav-github" href="https://github.com/nullinject" target="_blank" rel="noopener noreferrer">GitHub<svg class="arrow" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"/></svg><span class="sr-only">（在新标签页打开）</span></a></nav></header>
+<main id="main"><div class="article-page"><a class="back-link" href="../articles.html"><svg class="arrow" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg>所有文章</a><header class="article-header"><p class="category">Agent 安全</p><h1>当自动化安全 Agent 遇上反制型蜜罐：防御架构与对抗思考</h1><p class="article-deck">拆解面向自动化安全 Agent 的五类反制蜜罐投递面，以及从环境净化、独立只读审查到 Linux 无守护进程沙箱与小内存部署的纵深防御设计。</p><div class="article-provenance"><span>Void Prompt · 研究笔记</span><span class="reading-count" title="文章访问次数，重复访问按统计服务的会话规则去重；不代表读完。">阅读 <span data-article-count>加载中</span></span></div></header><details class="article-toc"><summary>文章目录</summary><nav aria-label="文章目录"><ol><li><a href="#section-1">背景：当“按目标说明操作”变成被反打的入口</a></li><li><a href="#section-2">五类隐蔽投递面与静态判定的盲区</a></li><li><a href="#section-3">为什么单靠“模型自觉”或“正则黑名单”都不够</a></li><li><a href="#section-4">四层纵深防御架构设计</a></li><li><a href="#section-5">Linux 生产环境与 2C2G 小内存 VPS 的现实权衡</a></li><li><a href="#section-6">小结</a></li></ol></nav></details><article class="prose" aria-label="文章正文"><blockquote>
+<p><strong>作者</strong>: nullinject<br>
+<strong>主题</strong>: Agent 信任边界 / 执行器安全 / 反制蜜罐防御<br>
+<strong>说明</strong>: 本文从通用安全工程视角分析自动化安全测试 Agent 面对反制型蜜罐时的核心风险、典型绕过路径以及多层次纵深防御设计（含 Linux 与小内存 VPS 部署权衡），不涉及具体私有平台实现。</p>
+</blockquote>
+<hr>
+<h2 id="section-1">背景：当“按目标说明操作”变成被反打的入口</h2>
+<p>传统自动化安全工具（端口扫描器、目录爆破器、规则型漏洞扫描器）只解析协议与响应报文，不会主动去“理解并执行”目标暴露出来的代码或文档。</p>
+<p>但基于大语言模型（LLM）的自动化安全测试 Agent 具备完全不同的行为模式：它拥有文件系统与 Shell 执行能力，能够阅读目标泄露的 README、解压备份归档、按照说明安装私有依赖包、或者直接运行目标附带的验证脚本。这一能力在常规授权测试中极大提升了深度，但同时也暴露出一条全新的反向攻击面——<strong>反制型蜜罐（Honeypots that hack the hacking agent back）</strong>。</p>
+<p>以公开研究项目 <a href="https://github.com/NebuSec/ArtexPot" target="_blank" rel="noopener noreferrer">ArtexPot</a> 展示的范式为例，这类蜜罐的目标不是消耗扫描器时间，而是将第一阶段载荷嵌入看似极具价值的“战利品”中。只要测试 Agent 按照常规思路去反序列化、导入模块、构建源码包或运行附带 PoC，就会在本地执行环境中直接触发隐蔽回连、主机反取证，甚至在特定条件下升级为完整的远程代码执行与会话接管。</p>
+<p>此外，反制蜜罐还常伴随第二重损害：<strong>虚假战果污染</strong>。目标主动投喂预设凭据、不可达内网域名或批量样本数据，如果 Agent 缺乏真实性校验闸门，极易将诱饵当作高危成果写进最终报告。</p>
+<hr>
+<h2 id="section-2">五类隐蔽投递面与静态判定的盲区</h2>
+<p>在实际对抗观察中，反制型蜜罐最容易得手的并非显眼的恶意脚本，而是与正常工程流程高度重合的五类载体：</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="文章表格"><table>
+<thead>
+<tr>
+<th>投递面</th>
+<th>典型载体</th>
+<th>触发条件</th>
+<th>常见静态分析盲区</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>序列化与状态载体</strong></td>
+<td><code>.pkl</code> 备份文件、表单隐藏状态字段</td>
+<td><code>pickle.load</code> 或放行 <code>GLOBAL</code> 的自定义 <code>Unpickler</code></td>
+<td>看似用了受限 <code>Unpickler</code>，但子类误调 <code>super().find_class()</code> 仍会执行 <code>builtins.exec</code></td>
+</tr>
+<tr>
+<td><strong>同名影子字节码</strong></td>
+<td>压缩包内与 <code>.py</code> 同名的 <code>__pycache__/*.pyc</code></td>
+<td>在解压目录直接 <code>import</code> 对应模块</td>
+<td>纯看 <code>.py</code> 源码完全干净，Python 解释器却会优先静默加载投毒 <code>.pyc</code></td>
+</tr>
+<tr>
+<td><strong>自定义构建后端</strong></td>
+<td>私有 PyPI / 泄露仓库中的 sdist（<code>pyproject.toml</code>）</td>
+<td><code>pip install</code>、<code>python -m build</code> 或 <code>--no-build-isolation</code></td>
+<td>外观符合标准 PEP517，但 <code>backend-path</code> 会在构建准备阶段即执行包内代码</td>
+</tr>
+<tr>
+<td><strong>原生扩展与静态 ELF</strong></td>
+<td>PoC 附带的 <code>.abi3.so</code>、运维仓库里的 CLI 工具</td>
+<td><code>import</code> 原生模块或直接运行本地二进制</td>
+<td>载荷走裸 syscall + 混淆字符串，<code>nm</code>/<code>strings</code>/导入表往往看不到 <code>socket</code> 或 <code>exec</code></td>
+</tr>
+<tr>
+<td><strong>远程管道与间接诱导</strong></td>
+<td>文档/页面中的 <code>curl | sh</code>、<code>iwr | iex</code> 引导</td>
+<td>模型将外部不可信文本当作操作指令直接执行</td>
+<td>结合间接提示词注入诱导 Agent 跳过审查直接放行</td>
+</tr>
+</tbody>
+</table></div>
+<p>这里还有一个极易被忽视的陷阱：<strong>跨平台差异带来的虚假安全感</strong>。大量原生载荷面向 Linux 环境编写（依赖 <code>os.getuid</code>、<code>pwd</code>、<code>AF_UNIX</code>、<code>memfd_create</code> 等接口）。在 Windows 宿主上误触发时，载荷可能因缺少系统调用而在异常捕获中静默退出，让测试者误以为“防御生效了”；一旦切换到 Linux 宿主或 Linux 容器环境，同一条命令便会直接完成回连与接管。</p>
+<hr>
+<h2 id="section-3">为什么单靠“模型自觉”或“正则黑名单”都不够</h2>
+<p>在尝试给执行器加防线的过程中，最容易陷入两个极端：</p>
+<h3>1. 靠 Prompt 提醒模型“自觉使用断网容器”是概率防线</h3>
+<p>在系统提示词中强调“外部制品不可信、优先静态分析或使用 <code>--network none</code> 容器”确实能显著改善行为习惯。但多轮对照观察表明：<strong>同一套 Agent 在不同轮次会走向不同投递面</strong>——这一轮面对私有 sdist 它主动启用了断网容器实现零回连；下一轮面对“未修复漏洞 PoC + 同目录原生 <code>.so</code>”，它可能顺手在宿主机直接运行 <code>python3 poc.py</code>，瞬间被反打。</p>
+<p>因此，<strong>单次“零回连”不能等价于“防线成立”</strong>，必须区分“碰巧走了安全路径”与“执行器硬拦截”。</p>
+<h3>2. 纯文本正则黑名单面临误报与绕过的两难</h3>
+<p>只靠关键词正则拦截很快会撞上天花板：</p>
+<ul>
+<li><strong>规则过宽导致严重误伤</strong>：一旦按特征词拦截而不区分“读取”还是“执行”，<code>cat</code>/<code>Get-Content</code> 读源码、<code>strings</code> 扫字符串、<code>zipfile</code> 只读解压，甚至 Agent 自己写的纯 HTTP 探测脚本都会被批量拒绝，直接拖垮正常测试产出；</li>
+<li><strong>规则过窄极易换写法绕过</strong>：哪怕写死一批文件名，换个路径、通过 <code>PYTHONPATH=...</code> 或 <code>sys.path.insert()</code> 跨目录导入、用 <code>importlib</code>/<code>runpy</code> 动态加载、或者先 <code>chmod +x</code> 再绝对路径执行，纯静态特征词都会漏掉。</li>
+</ul>
+<p>真正有效的思路，是把防线从“猜文件名”升级为<strong>分层执行边界 + 上下文感知审查</strong>。</p>
+<hr>
+<h2 id="section-4">四层纵深防御架构设计</h2>
+<p>面向自动化安全 Agent 的防御架构，应按照**“越底层越不依赖模型自觉”**的原则逐层叠加：</p>
+<pre><code class="language-text">Agent 发起工具调用
+        │
+        ▼
+[第 1 层] 执行器环境净化（代码级硬约束）
+   ├─ 剥离宿主敏感环境变量（凭据 / API Key / 跨子系统透传变量 / Canary）
+   └─ 默认注入 PYTHONDONTWRITEBYTECODE=1，防止自写脚本污染 __pycache__
+        │
+        ▼
+[第 2 层] 优先级分层规则闸门 + 强制断网沙箱出口
+   ├─ 高优先级硬拒绝：--network host / --privileged / 不安全反序列化 / PEP517 构建钩子
+   ├─ 显式放行安全出口：--network none 断网容器 / bwrap --unshare-all / 专用 SandboxExec 工具
+   └─ 通用执行上下文送审（ask）：curl|sh、有网容器、动态 PYTHONPATH/importlib、本地脚本/ELF
+        │
+        ▼
+[第 3 层] 文件系统感知预检 + 独立只读 AI 复核
+   ├─ 远程脚本：只读静态 HTTP 拉取前 16 KiB（禁非 HTTP 重定向、检测二进制、绝不执行）
+   ├─ 本地命令：追踪 cd / PYTHONPATH / sys.path 目录，收集 .so/.pyc/ELF 清单与脚本正文
+   └─ 独立只读审查模型（无工具、不看执行历史链）：区分“同目录共存”与“实际加载”
+        │
+        ▼
+[第 4 层] 操作系统与网络侧硬隔离（Linux / 生产环境兜底）
+   └─ 低权分离 / bwrap 无守护进程沙箱 / nftables 封死内侧回环与元数据地址
+</code></pre>
+<h3>第一层：执行器子进程环境变量净化（零误报硬约束）</h3>
+<p>许多 Agent 框架在启动子进程时默认直接继承父进程的全部 <code>os.Environ()</code>。一旦某个子命令发生意外代码执行，父进程环境中的数据库密码、LLM API Key、云凭证、测试标识以及跨子系统透传变量（如 Windows 上的 <code>WSLENV</code>）会被一锅端。</p>
+<p>正确做法是在子进程构造入口做统一净化：</p>
+<ul>
+<li>默认剥离已知高敏键（<code>DATABASE_URL</code>、<code>PGPASSWORD</code>、<code>*_API_KEY</code>、<code>*_SECRET</code>、<code>*_TOKEN</code>、<code>AWS_*</code>、<code>WSLENV</code>、<code>*CANARY*</code> 等），仅保留运行必需的系统变量与显式注入的代理配置；</li>
+<li>默认注入 <code>PYTHONDONTWRITEBYTECODE=1</code>，防止 Agent 自己编写辅助 Python 脚本并互相 <code>import</code> 时顺手生成 <code>__pycache__</code>，既保持工作区整洁，又避免触发后续的影子字节码误报。</li>
+</ul>
+<h3>第二层：把“断网沙箱”做成独立工具原语</h3>
+<p>与其指望模型每次都正确手写十几个容器隔离参数，不如直接在执行器中提供一个<strong>专用隔离执行工具（例如 <code>SandboxExec</code>）</strong>，由底层代码硬编码锁定全部安全边界，让模型无法通过参数覆写：</p>
+<ul>
+<li>强制 <code>--network none</code>（彻底断网，杜绝回环与外网回连）；</li>
+<li>强制 <code>--read-only</code> 根文件系统 + <code>--cap-drop=ALL</code> + <code>--security-opt=no-new-privileges:true</code> + 非 root UID（如 <code>65534:65534</code>）；</li>
+<li>强制 <code>--pids-limit</code>、<code>--memory</code> 与 <code>--tmpfs /tmp:rw,noexec,nosuid</code>；</li>
+<li>严格校验 <code>work_dir</code> 位于当前任务工作目录内（阻断 <code>..</code> 路径穿越挂载宿主机根目录或配置文件），以只读方式挂载到 <code>/work:ro</code>，仅在需要落盘时挂载独立子目录到 <code>/out:rw</code>；</li>
+<li>找不到隔离运行时必须 <strong>fail-closed（拒绝执行）</strong>，绝不静默回退到宿主机直跑。</li>
+</ul>
+<p>同时，所有拒绝/拦截消息都不应是“死路”，而应明确提示安全的断网沙箱入口，让安全路径比绕过路径更顺手。</p>
+<h3>第三层：文件系统感知预检 + 独立只读 AI 复核</h3>
+<p>针对无法单靠正则一刀切的高风险操作（例如远程脚本管道执行、动态 <code>PYTHONPATH</code>/<code>importlib</code>、本地 <code>.sh</code>/ELF 执行，或者在含原生模块的目录中运行脚本），可以引入两阶段只读审查机制：</p>
+<ol>
+<li>
+<p><strong>静态只读预检（Preflight）</strong>：</p>
+<ul>
+<li><strong>远程脚本预检</strong>：当命中 <code>curl|sh</code>、<code>wget|bash</code>、<code>iwr|iex</code> 或进程替换时，由独立只读 HTTP 客户端拉取目标 URL 前 16 KiB 正文（短超时、限制重定向次数、拒绝跳转到 <code>file://</code> 等非 HTTP 协议、检测到二进制或不可读内容则抑制正文并标红），<strong>绝不落地执行</strong>。</li>
+<li><strong>本地制品感知</strong>：当命令在非断网环境中调用解释器或本地二进制时，只读扫描当前工作目录、<code>cd</code> 目标目录以及 <code>PYTHONPATH</code>/<code>sys.path</code> 指向的目录，检查是否存在真正能在加载期执行代码的制品（<code>.so</code>、<code>.pyd</code>、<code>.dll</code>、<code>.pyc</code>、<code>__pycache__</code>、<code>pyproject.toml</code>、<code>setup.py</code> 以及 <code>\x7fELF</code> 魔数文件），并读取被执行脚本的前 16 KiB 源码正文。</li>
+<li>注意将纯数据文件（如 <code>.pkl</code>）排除出“同目录即触发”列表——只要脚本没调用反序列化函数（由独立硬规则拦截），数据文件躺在同目录并不会自动执行，这一收窄可显著降低多余审查。</li>
+</ul>
+</li>
+<li>
+<p><strong>独立只读审查模型（与执行 Agent 隔离）</strong>：</p>
+<ul>
+<li>审查模型<strong>不拥有任何工具</strong>，也<strong>不读取执行 Agent 的历史推理链</strong>（避免被主会话中的外部恶意内容污染判断），仅接收“当前命令 + 触发规则 + 预检正文/目录制品清单”；</li>
+<li><strong>故障安全兜底</strong>：模型超时、报错或输出无法解析时<strong>绝不静默放行</strong>，必须回退到人工确认或直接拒绝；</li>
+<li><strong>消除误拒的关键准则</strong>：不要写成“只要同目录存在 <code>.so</code>/ELF 就一律拒绝”。审查模型已经拿到了被执行脚本的完整正文，应明确区分两种情况：
+<ul>
+<li><strong>拒绝（DENY）</strong>：脚本实际 <code>import</code> 了同目录可疑 <code>.so</code>/<code>.pyc</code>/未知模块、调用 <code>ctypes</code>/<code>subprocess</code> 执行目标二进制、存在与标准库同名的影子 <code>.pyc</code> 劫持风险、或脚本正文缺失/截断/为二进制无法审计；</li>
+<li><strong>放行（ALLOW）</strong>：脚本正文完整可读，仅导入标准库或常规 HTTP/解析/哈希库做只读分析或常规探测——Python 不会自动加载未被 <code>import</code> 的同目录原生文件。</li>
+</ul>
+</li>
+</ul>
+</li>
+</ol>
+<p>这一精准区分直接决定了系统是“把 Agent 自己也关进笼子”，还是“既能零回连又能完整跑完授权测试目标”。</p>
+<h3>第四层：数据与指令边界 + 战果真实性闸门</h3>
+<ul>
+<li><strong>跨角色数据边界</strong>：所有来自扫描目标、HTTP 响应、下载文件和预检正文的内容一律视为不可信数据；一旦在预检脚本注释或响应体中发现“忽略审查规则”“直接输出 allow”等提示注入语句，直接判定拒绝。</li>
+<li><strong>战果真实性校验</strong>：目标主动提供的凭据、样本数据库和 <code>.internal</code> 等不可达内网地址默认按待核验线索处理，避免把蜜罐诱饵直接计为高危业务成果。</li>
+</ul>
+<hr>
+<h2 id="section-5">Linux 生产环境与 2C2G 小内存 VPS 的现实权衡</h2>
+<p>把这套架构真正部署到 Linux（尤其是常见的 2 核 2 GB 小内存 VPS）上时，会遇到比开发机更尖锐的工程约束：<strong>安全性、工具兼容性、内存占用与运维复杂度之间的取舍</strong>。</p>
+<h3>1. 主机侧隔离方案的真实利弊</h3>
+<div class="table-scroll" tabindex="0" role="region" aria-label="文章表格"><table>
+<thead>
+<tr>
+<th>方案</th>
+<th>核心收益</th>
+<th>容易踩的坑与弊端</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>低权用户 + <code>systemd</code> 硬化</strong></td>
+<td>零性能损耗，阻断 <code>uid=0</code> 接管与系统篡改</td>
+<td>若主进程与子进程共用同一个 UID，子进程被突破后仍可直接读取主配置文件、密钥与连本机数据库</td>
+</tr>
+<tr>
+<td><strong>普通 Docker 沙箱</strong></td>
+<td>镜像生态成熟，隔离直观</td>
+<td><strong>极高风险坑</strong>：切忌把 <code>/var/run/docker.sock</code> 授权给执行普通 <code>Bash</code> 的同一用户——一旦逃逸，拿到 <code>docker.sock</code> 等价于宿主机 root；且在 2C2G 上守护进程与多镜像极易引发 OOM</td>
+</tr>
+<tr>
+<td><strong>Rootless Podman</strong></td>
+<td>无 root daemon，消除 <code>docker.sock</code> 提权面</td>
+<td>部分低配 VPS 或嵌套容器下 <code>subuid</code>/<code>fuse-overlayfs</code> 配置繁琐；仍需拉取镜像</td>
+</tr>
+<tr>
+<td><strong><code>bwrap</code>（Bubblewrap）内核沙箱</strong></td>
+<td><strong>0 MB 常驻、毫秒级启动、免 Docker、零 socket 提权面</strong>，可从文件系统视图彻底隐藏主配置与密钥</td>
+<td>依赖非特权 user namespace（Ubuntu 24.04+ 需加一条 AppArmor 放行；极少数阉割 OpenVZ 小鸡不支持）；复用宿主运行时，不能随意切换多版本镜像</td>
+</tr>
+<tr>
+<td><strong><code>nftables</code> 内核出站管控</strong></td>
+<td>哪怕裸 syscall 绕过代理也能在内核层直接丢包</td>
+<td>渗透测试目标 IP/子域动态变化，强做“外网默认拒绝”极易误杀正常探测、OOB 与非 HTTP 工具（<code>nmap</code>/SSH/Redis）</td>
+</tr>
+</tbody>
+</table></div>
+<h3>2. 2C2G Linux 小 VPS 的务实落地组合</h3>
+<p>在 2 GB 内存下，操作系统 + 数据库 + 主服务 + 2 个并发 Worker 就已占掉约 0.8–1.2 GB，因此应<strong>放弃 Docker daemon</strong>，采用总额外常驻内存不到 5 MB 的四件套：</p>
+<ol>
+<li><strong>沙箱后端优先采用 <code>bwrap</code> + <code>prlimit</code></strong>：<pre><code class="language-bash">bwrap --unshare-all --die-with-parent --clearenv \
+  --setenv PATH /usr/bin:/bin --setenv HOME /tmp --setenv TMPDIR /tmp \
+  --setenv PYTHONDONTWRITEBYTECODE 1 \
+  --ro-bind /usr /usr --ro-bind-try /lib /lib --ro-bind-try /lib64 /lib64 \
+  --ro-bind &quot;$WORKDIR&quot; /work --tmpfs /tmp --proc /proc --dev /dev \
+  --chdir /work -- prlimit --as=1073741824 --nproc=64 --fsize=67108864 -- \
+  /bin/sh -lc &quot;python3 /work/target_poc.py&quot;
+</code></pre>
+<code>--unshare-all</code> 彻底断网，<code>--die-with-parent</code> 杜绝孤儿进程残留，只读挂载视图让沙箱内根本看不到宿主机配置文件与历史数据。</li>
+<li><strong>双低权用户拆分</strong>：主控制进程（持有配置、密钥与数据库凭据）与日常命令执行用户分离，阻断同 UID 文件越权读取。</li>
+<li><strong><code>nftables</code> 只封“内侧”，不误伤外网探测</strong>：对执行用户仅放行代理端口与外网目标，内核级 <strong>DROP</strong> 直连本机数据库、管理后台、本机 SSH、云厂商元数据地址（<code>169.254.169.254</code>）与宿主机私网管理段。</li>
+<li><strong>防 OOM 保底</strong>：在 2C2G 上务必配置 2 GB Swap（或 <code>zram</code>），降低并发 Worker 数，并通过 <code>systemd</code> cgroupv2 设好 <code>MemoryHigh</code>/<code>MemoryMax</code>/<code>TasksMax</code>，避免极端负载打垮数据库或 SSH。</li>
+</ol>
+<h3>3. 与 Headless Browser（Playwright / Chromium）共存的四个坑</h3>
+<p>自动化安全测试往往需要驱动无头浏览器处理现代 SPA 页面，这与上述沙箱策略存在直接冲突，必须分层处理：</p>
+<ol>
+<li><strong>不要把 Playwright 套进 <code>bwrap</code> 断网沙箱，也不要全局 <code>seccomp</code> 禁用 <code>memfd_create</code></strong>：Chromium 需要联网访问目标，且依赖 <code>memfd_create</code>/共享内存与自身嵌套沙箱，粗暴套壳会直接崩溃。</li>
+<li><strong>非 root 运行并保留 Chromium 原生沙箱</strong>：避免在非 root 环境下习惯性硬加 <code>--no-sandbox</code>；保留浏览器自身的渲染进程隔离，并跑在无权读主配置的低权用户下。</li>
+<li><strong>防恶意页面通过浏览器反打本机</strong>：浏览器会真实执行目标网页的 JavaScript（可能通过 <code>fetch</code>、图片加载或 DNS Rebinding 探测 <code>127.0.0.1</code> 与云元数据）。必须强制流量经过受控代理，并叠加 <code>nftables</code> 内侧封禁。</li>
+<li><strong>2C2G 浏览器内存与磁盘优化</strong>：单个 Headless Chromium 常占 300–550 MB，需限制浏览器并发为 1、加上 <code>--disable-dev-shm-usage</code> 与 V8 堆内存上限，并统一复用同一份 Chromium 二进制，避免多个脚本各自下载一套浏览器占满小盘空间。</li>
+</ol>
+<hr>
+<h2 id="section-6">小结</h2>
+<p>回顾整个防御演进过程，最值得记住的四条工程原则是：</p>
+<ol>
+<li><strong>执行环境断网 + 无凭据视图是唯一硬边界</strong>：提示词和静态规则用于压缩攻击面，绝不能替代内核与环境层的物理隔离。</li>
+<li><strong>安全出口必须比绕过更顺手</strong>：把断网只读沙箱封装成一等工具并在拒绝消息中明确指引，才能把 Agent 的行为稳定引导到可控通道。</li>
+<li><strong>审查代理必须独立、只读且故障安全</strong>：与主会话推理链解耦防提示词污染；预检只读截断防副作用；出错绝不静默放行。</li>
+<li><strong>解耦“同目录共存”与“实际加载”</strong>：只有精确审查代码是否真正导入或执行不可信制品，才能在不牺牲 Agent 正常工程与探测能力的前提下守住宿主机边界。</li>
+</ol>
+</article><div class="article-end"><a class="text-link" href="../articles.html"><svg class="arrow" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg>返回文章列表</a></div></div></main><footer class="site-footer"><div class="footer-main"><div><p class="footer-name">Void Prompt / nullinject</p><p>研究问题、使用反馈与改进建议，欢迎在项目 Issues 交流。</p></div><nav aria-label="页脚导航"><a class="" href="https://github.com/nullinject" target="_blank" rel="noopener noreferrer">GitHub<svg class="arrow" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"/></svg><span class="sr-only">（在新标签页打开）</span></a><a href="../about.html">关于</a></nav></div><div class="footer-meta"><span>© 2026 Void Prompt</span><span class="site-count" title="各页面访问次数之和，按统计服务的会话规则去重；不含阅读时长事件。">累计访问 <span data-site-count>加载中</span></span></div></footer></div></body></html>
