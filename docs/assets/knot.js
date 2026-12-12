@@ -20,7 +20,14 @@
   function draw(yaw = .34) {
     const w = canvas.clientWidth, h = canvas.clientHeight;
     const ratio = Math.min(devicePixelRatio, 2);
-    canvas.width = w*ratio; canvas.height = h*ratio;
+    const width = Math.round(w*ratio), height = Math.round(h*ratio);
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    } else {
+      ctx.resetTransform();
+      ctx.clearRect(0,0,width,height);
+    }
     ctx.setTransform(ratio,0,0,ratio,w*.5,h*.47);
     const scale = Math.min(w/7.4,h/7.3);
     const radius = Math.max(.55,scale*.0135);

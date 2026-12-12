@@ -39,7 +39,7 @@ function shell({ title, active, body, pagePath, prefix = './', description = act
   const canonical = `https://${site.username}.github.io${pagePath}`;
   return `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark"><title>${escape(title)} · ${escape(site.name)}</title><meta name="description" content="${escape(description)}"><meta name="referrer" content="strict-origin-when-cross-origin"><link rel="canonical" href="${escape(canonical)}"><meta property="og:type" content="${pagePath.startsWith('/articles/') ? 'article' : 'website'}"><meta property="og:title" content="${escape(title)} · ${escape(site.name)}"><meta property="og:description" content="${escape(description)}"><meta property="og:url" content="${escape(canonical)}"><meta property="og:locale" content="zh_CN"><link rel="icon" href="${prefix}assets/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="${prefix}assets/site.css?v=${stylesheetVersion}"><script src="${prefix}assets/site.js" defer></script>${analyticsScript}${active === 'home' ? `<link rel="stylesheet" href="./assets/home.css?v=${homeVersion}"><script defer src="./assets/knot.js?v=${homeVersion}"></script>` : ''}</head>
-<body><a class="skip-link" href="#main">跳到正文</a><div class="site-wrap"><header class="site-header"><a class="brand" href="${prefix}index.html" aria-label="${escape(site.name)} 首页"><span>${escape(site.username)}</span><span class="handle">${escape(site.name)}</span></a><nav class="nav" aria-label="主导航">${nav.map(([label, url, key]) => `<a href="${prefix}${url}"${active === key ? ' aria-current="page"' : ''}>${label}</a>`).join('')}${external(github, 'GitHub', 'nav-github')}</nav></header>
+<body><a class="skip-link" href="#main">跳到正文</a><div class="site-wrap"><header class="site-header"><a class="brand" href="${prefix}index.html" aria-label="${escape(site.username)} · ${escape(site.name)} 首页"><span>${escape(site.username)}</span><span class="handle">${escape(site.name)}</span></a><nav class="nav" aria-label="主导航">${nav.map(([label, url, key]) => `<a href="${prefix}${url}"${active === key ? ' aria-current="page"' : ''}>${label}</a>`).join('')}${external(github, 'GitHub', 'nav-github')}</nav></header>
 <main id="main">${body}</main><footer class="site-footer"><div class="footer-main"><div><p class="footer-name">${escape(site.name)} / ${escape(site.username)}</p><p>研究问题、使用反馈与改进建议，欢迎在项目 Issues 交流。</p></div><nav aria-label="页脚导航">${external(github, 'GitHub')}<a href="${prefix}about.html">关于</a></nav></div><div class="footer-meta"><span>© ${site.year} ${escape(site.name)}</span>${counter}</div></footer></div></body></html>`;
 }
 
@@ -78,7 +78,7 @@ const home = `<section class="intro" aria-labelledby="hero-title">
     <div class="eyebrow">SECURITY RESEARCHER</div>
     <h1 id="hero-title">${escape(site.username)}<span>.</span></h1>
     <h2>AI 安全研究与数字取证</h2>
-    <p>我研究不可信输入如何影响 AI Agent 的决策，向开源项目报告漏洞，开发内存取证工具。</p>
+    <p>我研究不可信输入如何影响 AI Agent 的决策，也向开源项目报告漏洞，并开发内存取证工具。</p>
     <div class="actions"><a class="button" href="#security-research">安全研究成果 ${arrow()}</a><a class="text-link" href="#selected-work">代表作品 ${arrow()}</a></div>
   </div>
   <div class="art" aria-hidden="true"><canvas id="knot"></canvas></div>
