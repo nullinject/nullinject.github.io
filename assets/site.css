@@ -270,3 +270,46 @@ img { display: block; max-width: 100%; }
   html { scroll-behavior: auto; }
   *, *::before, *::after { transition: none !important; }
 }
+
+/* Shared portfolio identity, including archive pages and articles. */
+:root{--bg:#090e11;--surface:#10181d;--border:#253137;--accent:#78f4c7;--muted:#9aadb4}
+.site-wrap{max-width:1320px}
+.site-header{min-height:76px}
+.brand{font-size:20px;align-items:center;gap:12px}
+.brand:before{content:"";width:27px;height:25px;background:var(--accent);clip-path:polygon(0 100%,0 0,24% 0,74% 66%,74% 0,100% 0,100% 100%,76% 100%,26% 34%,26% 100%);transform:skew(-13deg)}
+.handle{font:12px var(--mono);letter-spacing:.05em;text-transform:uppercase;padding-left:14px;border-left:1px solid #405359}
+.nav{font-size:15px}
+
+.brand{min-height:44px}
+.nav a{display:inline-flex;align-items:center;justify-content:center;min-height:44px}
+.site-header,.nav{flex-wrap:nowrap}
+.nav a[aria-current]{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:7px}
+.page-intro p,.article-head h1,.project-copy p,.featured-copy p{text-wrap:pretty}
+.filters{gap:10px 20px}
+.filters button{min-height:44px}
+@media(max-width:900px){
+  .handle{display:none}
+  .nav{gap:18px}
+}
+@media(max-width:760px){
+  .site-header{gap:4px;padding:0;min-height:62px}
+  .brand{font-size:0;gap:0;min-width:44px}
+  .brand:before{width:21px;height:20px;margin-left:2px}
+  .nav{width:auto;gap:clamp(4px,2vw,14px);font-size:14px}
+  .nav a{min-width:40px}
+  .nav .nav-github{margin:0;gap:4px}
+  .filters{display:flex;gap:7px;flex-wrap:wrap}
+  .filters button{flex:1 0 auto;padding:7px 10px;border-radius:7px;border:1px solid var(--border);color:#bac9ce}
+  .filters button[aria-pressed=true]{color:var(--accent);background:#142e28;border-color:#488a76}
+  .page-intro p{text-wrap:balance}
+}
+@media(max-width:480px){
+  .filters{display:grid;grid-template-columns:repeat(6,minmax(0,1fr))}
+  .filters button{grid-column:span 2;padding:7px 2px}
+  .filters button:nth-last-child(-n+2){grid-column:span 3}
+}
+@media(max-width:359px){
+  .nav{gap:3px}
+  .nav a{min-width:37px}
+  .nav .nav-github .arrow{display:none}
+}
