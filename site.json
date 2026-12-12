@@ -10,8 +10,8 @@
   },
   "description": "关注 AI 安全研究、取证自动化与安全工具开发，记录研究、实验和工程实践。",
   "disclosures": [
-    {"project": "Fastify", "id": "CVE-2026-147697", "title": "请求超时导致拒绝服务", "en": "Denial of service on request timeout", "role": "Reporter", "fixed": "5.12.9", "url": "https://github.com/fastify/fastify/security/advisories/GHSA-fqjj-x8w6-f5vq"},
-    {"project": "Trigger.dev", "id": "CVE-2026-141599", "title": "授权检查不当导致环境 API 密钥泄露", "en": "Environment API key exposure", "role": "Finder", "fixed": "4.8.10", "url": "https://www.vulncheck.com/advisories/trigger-dev-4.5.1-before-4.8.10-api-key-disclosure-via-run-debug-endpoint"},
+    {"project": "Fastify", "id": "CVE-2026-147697", "severity": "Moderate", "score": "5.9", "cvss": "3.1", "title": "请求超时导致拒绝服务", "en": "Denial of service on request timeout", "role": "Reporter", "fixed": "5.12.9", "url": "https://github.com/fastify/fastify/security/advisories/GHSA-fqjj-x8w6-f5vq"},
+    {"project": "Trigger.dev", "id": "CVE-2026-141599", "severity": "High", "score": "8.7", "cvss": "4.0", "title": "环境 API 密钥越权访问", "en": "Environment API key exposure", "role": "Finder", "fixed": "4.8.10", "url": "https://www.vulncheck.com/advisories/trigger-dev-4.5.1-before-4.8.10-api-key-disclosure-via-run-debug-endpoint"},
     {"project": "rusqlite", "id": "Issue #1969", "title": "虚拟表接口可能构造无效的 UTF-8 字符串", "en": "Invalid UTF-8 in the virtual table API", "role": "Reporter", "fixed": "0.44.0", "url": "https://github.com/rusqlite/rusqlite/issues/1969"},
     {"project": "rusqlite", "id": "Issue #1970", "title": "内存不足时 trace_v2 可能解引用空指针", "en": "Null pointer dereference in trace_v2 under memory pressure", "role": "Reporter", "fixed": "0.44.0", "url": "https://github.com/rusqlite/rusqlite/issues/1970"}
   ],

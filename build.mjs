@@ -11,6 +11,7 @@ if (out === root || out.startsWith(path.join(root, 'content') + path.sep)) {
 }
 const site = JSON.parse(await readFile(path.join(root, 'site.json'), 'utf8'));
 const stylesheetVersion = createHash('sha256').update(await readFile(path.join(root, 'assets', 'site.css'))).digest('hex').slice(0, 12);
+const homeVersion = createHash('sha256').update(await readFile(path.join(root, 'assets/home.css'))).update(await readFile(path.join(root, 'assets/knot.js'))).digest('hex').slice(0, 12);
 const analytics = site.analytics || { enabled: false, site: '', productionHost: `${site.username}.github.io` };
 if (analytics.site && !/^https:\/\/[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.goatcounter\.com$/.test(analytics.site)) {
   throw new Error('Analytics site must be an HTTPS GoatCounter account URL without a path.');
@@ -31,13 +32,13 @@ for (const post of site.posts) {
   slugs.add(post.slug);
 }
 
-function shell({ title, active, body, pagePath, prefix = './', description = site.description }) {
+function shell({ title, active, body, pagePath, prefix = './', description = active === 'home' ? 'nullinject 的安全研究作品集。查看 Fastify、Trigger.dev 漏洞致谢，rusqlite 修复记录与 MemoryAI 内存取证平台。' : site.description }) {
   const nav = [['首页', 'index.html', 'home'], ['项目', 'projects.html', 'projects'], ['文章', 'articles.html', 'articles'], ['关于', 'about.html', 'about']];
   const counter = `<span class="site-count" title="各页面访问次数之和，按统计服务的会话规则去重；不含阅读时长事件。">累计访问 <span data-site-count>${analytics.enabled ? '加载中' : '暂未启用'}</span></span>`;
   const analyticsScript = `<script type="module" src="${prefix}assets/analytics.js" data-analytics-site="${analytics.enabled ? escape(analytics.site) : ''}" data-production-host="${escape(analytics.productionHost)}" data-page-path="${escape(pagePath)}" data-counter-paths="${escape(JSON.stringify(counterPaths))}"></script>`;
   const canonical = `https://${site.username}.github.io${pagePath}`;
   return `<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark"><title>${escape(title)} · ${escape(site.name)}</title><meta name="description" content="${escape(description)}"><meta name="referrer" content="strict-origin-when-cross-origin"><link rel="canonical" href="${escape(canonical)}"><meta property="og:type" content="${pagePath.startsWith('/articles/') ? 'article' : 'website'}"><meta property="og:title" content="${escape(title)} · ${escape(site.name)}"><meta property="og:description" content="${escape(description)}"><meta property="og:url" content="${escape(canonical)}"><meta property="og:locale" content="zh_CN"><link rel="icon" href="${prefix}assets/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="${prefix}assets/site.css?v=${stylesheetVersion}"><script src="${prefix}assets/site.js" defer></script>${analyticsScript}</head>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark"><title>${escape(title)} · ${escape(site.name)}</title><meta name="description" content="${escape(description)}"><meta name="referrer" content="strict-origin-when-cross-origin"><link rel="canonical" href="${escape(canonical)}"><meta property="og:type" content="${pagePath.startsWith('/articles/') ? 'article' : 'website'}"><meta property="og:title" content="${escape(title)} · ${escape(site.name)}"><meta property="og:description" content="${escape(description)}"><meta property="og:url" content="${escape(canonical)}"><meta property="og:locale" content="zh_CN"><link rel="icon" href="${prefix}assets/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="${prefix}assets/site.css?v=${stylesheetVersion}"><script src="${prefix}assets/site.js" defer></script>${analyticsScript}${active === 'home' ? `<link rel="stylesheet" href="./assets/home.css?v=${homeVersion}"><script defer src="./assets/knot.js?v=${homeVersion}"></script>` : ''}</head>
 <body><a class="skip-link" href="#main">跳到正文</a><div class="site-wrap"><header class="site-header"><a class="brand" href="${prefix}index.html" aria-label="${escape(site.name)} 首页"><span>${escape(site.username)}</span><span class="handle">${escape(site.name)}</span></a><nav class="nav" aria-label="主导航">${nav.map(([label, url, key]) => `<a href="${prefix}${url}"${active === key ? ' aria-current="page"' : ''}>${label}</a>`).join('')}${external(github, 'GitHub', 'nav-github')}</nav></header>
 <main id="main">${body}</main><footer class="site-footer"><div class="footer-main"><div><p class="footer-name">${escape(site.name)} / ${escape(site.username)}</p><p>研究问题、使用反馈与改进建议，欢迎在项目 Issues 交流。</p></div><nav aria-label="页脚导航">${external(github, 'GitHub')}<a href="${prefix}about.html">关于</a></nav></div><div class="footer-meta"><span>© ${site.year} ${escape(site.name)}</span>${counter}</div></footer></div></body></html>`;
 }
@@ -56,19 +57,37 @@ function featuredProject() {
 }
 
 function disclosureRows() {
-  return site.disclosures.map(d => {
+  const render = d => {
     if (!/^https:\/\//.test(d.url)) throw new Error('Disclosure links must use HTTPS');
-    return `<a class="post-row" href="${escape(d.url)}">
-      <span class="category">${escape(d.project)}</span>
-      <div><h3>${escape(d.id)} · ${escape(d.title)}</h3>
-      <p><span lang="en">${escape(d.en)}</span> · ${escape(site.username)} (${escape(d.role)}) · 已修复于 ${escape(d.fixed)}</p></div>
-      ${arrow(true)}</a>`;
-  }).join('');
+    const meta = `<span class="proof-meta">${escape(d.role)} · 修复版本 ${escape(d.fixed)}</span>`;
+    if (!d.id.startsWith('CVE-')) return `<a class="fix" href="${escape(d.url)}"><b>${escape(d.project)} ${escape(d.id.replace('Issue ', ''))}</b><span>${escape(d.title)}</span>${meta}${arrow(true)}</a>`;
+    return `<a class="record" href="${escape(d.url)}">
+      <div class="record-head"><strong>${escape(d.project)}</strong><span class="rating ${d.severity === 'High' ? 'high' : ''}">${escape(d.severity)} · ${escape(d.score)}</span>${arrow(true)}</div>
+      <h3>${escape(d.title)}</h3><span class="issue">${escape(d.id)}</span>
+      <p lang="en">${escape(d.en)}</p>
+      <div class="record-foot">${meta}<small>CVSS ${escape(d.cvss)}</small></div>
+    </a>`;
+  };
+  const cves = site.disclosures.filter(d => d.id.startsWith('CVE-'));
+  const fixes = site.disclosures.filter(d => !d.id.startsWith('CVE-'));
+  return cves.map(render).join('') + '<h3 class="fix-label">上游已修复 · Upstream fixes</h3>' + fixes.map(render).join('');
 }
 
-const home = `<section class="hero" aria-labelledby="hero-title"><div class="hero-intro"><h1 id="hero-title">研究 AI 安全，<br><span>构建取证工具。</span></h1><p>聚焦提示注入、Agent 信任边界与数字取证。<br>从研究记录到工具实现，让结论有迹可循。</p><div class="hero-actions"><a class="button" href="#selected-work">查看代表项目</a><a class="text-link" href="./articles.html">阅读研究笔记${arrow(true)}</a></div></div><aside class="focus" aria-label="关注方向"><h2>关注方向</h2><dl><div><dt>AI 安全</dt><dd>Prompt Injection · Agent 信任边界</dd></div><div><dt>数字取证</dt><dd>内存分析 · 证据链</dd></div><div><dt>工具开发</dt><dd>取证自动化 · 安全工具</dd></div></dl></aside></section>
+const home = `<section class="intro" aria-labelledby="hero-title">
+  <div class="identity">
+    <div class="eyebrow">SECURITY RESEARCHER</div>
+    <h1 id="hero-title">${escape(site.username)}<span>.</span></h1>
+    <h2>AI 安全研究与数字取证</h2>
+    <p>我研究不可信输入如何影响 AI Agent 的决策，向开源项目报告漏洞，开发内存取证工具。</p>
+    <div class="actions"><a class="button" href="#security-research">安全研究成果 ${arrow()}</a><a class="text-link" href="#selected-work">代表作品 ${arrow()}</a></div>
+  </div>
+  <div class="art" aria-hidden="true"><canvas id="knot"></canvas></div>
+</section>
+<section id="security-research" aria-labelledby="security-title">
+  <div class="section-heading"><h2 id="security-title">安全研究成果</h2><span class="index-label">SECURITY RESEARCH</span></div>
+  <div class="reports">${disclosureRows()}</div>
+</section>
 <section class="home-feature" id="selected-work" aria-labelledby="projects-title"><div class="section-heading"><h2 id="projects-title">代表作品</h2><a class="text-link" href="./projects.html">全部项目${arrow(true)}</a></div>${featuredProject()}</section>
-<section class="home-posts" id="security-research" aria-labelledby="security-title"><div class="section-heading"><h2 id="security-title">安全研究成果 · <span lang="en">Security Research</span></h2></div><div class="post-list archive-list">${disclosureRows()}</div></section>
 <section class="home-projects" aria-labelledby="tools-title"><div class="section-heading"><h2 id="tools-title">研究与工具</h2><a class="text-link" href="./projects.html">查看全部项目${arrow(true)}</a></div>${projectRows(site.projects.filter(p => p.repo !== 'MemoryAI-Forensics-Showcase' && p.repo !== 'ShiftPaw'))}</section>
 <section class="home-posts" aria-labelledby="posts-title"><div class="section-heading"><h2 id="posts-title">研究笔记</h2><a class="text-link" href="./articles.html">所有文章${arrow(true)}</a></div>${postRows(site.posts)}</section>`;
 
@@ -80,7 +99,7 @@ const about = `<section class="page-intro"><h1>关于</h1><p>${escape(site.name)
 
 await mkdir(path.join(out, 'articles'), { recursive: true });
 await cp(path.join(root, 'assets'), path.join(out, 'assets'), { recursive: true });
-for (const [file, title, active, body] of [['index.html', '首页', 'home', home], ['projects.html', '项目', 'projects', projects], ['articles.html', '研究笔记', 'articles', articles], ['about.html', '关于', 'about', about]]) {
+for (const [file, title, active, body] of [['index.html', 'nullinject · AI 安全研究与数字取证', 'home', home], ['projects.html', '项目', 'projects', projects], ['articles.html', '研究笔记', 'articles', articles], ['about.html', '关于', 'about', about]]) {
   await writeFile(path.join(out, file), shell({ title, active, body, pagePath: file === 'index.html' ? '/' : `/${file}` }));
 }
 
