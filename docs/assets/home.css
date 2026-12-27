@@ -19,11 +19,14 @@
 .section-heading{padding:30px 0 24px}
 .section-heading h2,.home-projects .section-heading h2,.home-posts .section-heading h2{font-size:26px;padding:0;border:none;letter-spacing:.01em}
 .reports{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:22px}
+.advisories{grid-column:1/-1;display:grid;grid-template-columns:inherit;gap:14px 22px;overflow-wrap:anywhere}
+.advisories .record:last-child:nth-child(odd){grid-column:1/-1}
+.rating.low{color:var(--muted);background:transparent;border-color:var(--border)}
 .record{display:flex;flex-direction:column;background:linear-gradient(120deg,#121e21,#0f161b);border:1px solid #2a393f;border-radius:14px;padding:24px 28px 18px;transition:border-color .2s,transform .2s}
 .record:hover{border-color:var(--accent);transform:translateY(-3px)}
 .record-head,.record-foot,.fix{display:flex;align-items:center;gap:14px}
 .record-head strong{font:600 23px Arial,sans-serif;letter-spacing:-.03em}
-.rating{font:12px var(--mono);color:#ffc777;background:#f9ad3512;border:1px solid #ffc77733;padding:5px 9px;border-radius:5px}
+.rating{white-space:nowrap;font:12px var(--mono);color:#ffc777;background:#f9ad3512;border:1px solid #ffc77733;padding:5px 9px;border-radius:5px}
 .high{color:#ff9991;border-color:#f9948b33;background:#ff887711}
 .reports .arrow{margin-left:auto;width:19px;color:var(--muted)}
 .record h3{margin:14px 0 0;font-size:18px;font-weight:500}

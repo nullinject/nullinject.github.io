@@ -32,7 +32,7 @@ for (const post of site.posts) {
   slugs.add(post.slug);
 }
 
-function shell({ title, active, body, pagePath, prefix = './', description = active === 'home' ? 'nullinject 的安全研究作品集。查看 Fastify、Trigger.dev 漏洞致谢，rusqlite 修复记录与 MemoryAI 内存取证平台。' : site.description }) {
+function shell({ title, active, body, pagePath, prefix = './', description = active === 'home' ? 'nullinject 的 AI 安全与漏洞研究记录，含公开 CVE、安全公告、上游修复记录与 MemoryAI 内存取证平台。' : site.description }) {
   const nav = [['首页', 'index.html', 'home'], ['项目', 'projects.html', 'projects'], ['文章', 'articles.html', 'articles'], ['关于', 'about.html', 'about']];
   const counter = `<span class="site-count" title="各页面访问次数之和，按统计服务的会话规则去重；不含阅读时长事件。">累计访问 <span data-site-count>${analytics.enabled ? '加载中' : '暂未启用'}</span></span>`;
   const analyticsScript = `<script type="module" src="${prefix}assets/analytics.js" data-analytics-site="${analytics.enabled ? escape(analytics.site) : ''}" data-production-host="${escape(analytics.productionHost)}" data-page-path="${escape(pagePath)}" data-counter-paths="${escape(JSON.stringify(counterPaths))}"></script>`;
@@ -57,27 +57,34 @@ function featuredProject() {
 }
 
 function disclosureRows() {
+  const isRecord = d => /^(CVE|GHSA)-/.test(d.id);
   const render = d => {
     if (!/^https:\/\//.test(d.url)) throw new Error('Disclosure links must use HTTPS');
     const meta = `<span class="proof-meta">${escape(d.role)} · 修复版本 ${escape(d.fixed)}</span>`;
-    if (!d.id.startsWith('CVE-')) return `<a class="fix" href="${escape(d.url)}"><b>${escape(d.project)} ${escape(d.id.replace('Issue ', ''))}</b><span>${escape(d.title)}</span>${meta}${arrow(true)}</a>`;
+    if (!isRecord(d)) return `<a class="fix" href="${escape(d.url)}"><b>${escape(d.project)} ${escape(d.id.replace('Issue ', ''))}</b><span>${escape(d.title)}</span>${meta}${arrow(true)}</a>`;
+    const scored = d.score != null && d.score !== '';
+    const rating = scored ? `${d.severity} · ${d.score}` : d.severity;
+    const cvss = scored && d.cvss ? `<small>CVSS ${escape(d.cvss)}</small>` : '';
     return `<a class="record" href="${escape(d.url)}">
-      <div class="record-head"><strong>${escape(d.project)}</strong><span class="rating ${d.severity === 'High' ? 'high' : ''}">${escape(d.severity)} · ${escape(d.score)}</span>${arrow(true)}</div>
+      <div class="record-head"><strong>${escape(d.project)}</strong><span class="rating ${escape(d.severity.toLowerCase())}">${escape(rating)}</span>${arrow(true)}</div>
       <h3>${escape(d.title)}</h3><span class="issue">${escape(d.id)}</span>
       <p lang="en">${escape(d.en)}</p>
-      <div class="record-foot">${meta}<small>CVSS ${escape(d.cvss)}</small></div>
+      <div class="record-foot">${meta}${cvss}</div>
     </a>`;
   };
   const cves = site.disclosures.filter(d => d.id.startsWith('CVE-'));
-  const fixes = site.disclosures.filter(d => !d.id.startsWith('CVE-'));
-  return cves.map(render).join('') + '<h3 class="fix-label">上游已修复 · Upstream fixes</h3>' + fixes.map(render).join('');
+  const advisories = site.disclosures.filter(d => d.id.startsWith('GHSA-'));
+  const fixes = site.disclosures.filter(d => !isRecord(d));
+  const published = advisories.length ? `<h3 class="fix-label">公开安全公告 · Published Security Advisories</h3>
+    <div class="advisories">${advisories.map(render).join('')}</div>` : '';
+  return cves.map(render).join('') + published + '<h3 class="fix-label">上游已修复 · Upstream fixes</h3>' + fixes.map(render).join('');
 }
 
 const home = `<section class="intro" aria-labelledby="hero-title">
   <div class="identity">
     <div class="eyebrow">SECURITY RESEARCHER</div>
     <h1 id="hero-title">${escape(site.username)}<span>.</span></h1>
-    <h2>AI 安全研究与数字取证</h2>
+    <h2>AI 安全、漏洞研究与数字取证</h2>
     <p>我研究不可信输入如何影响 AI Agent 的决策，也向开源项目报告漏洞，并开发内存取证工具。</p>
     <div class="actions"><a class="button" href="#security-research">安全研究成果 ${arrow()}</a><a class="text-link" href="#selected-work">代表作品 ${arrow()}</a></div>
   </div>
@@ -95,11 +102,11 @@ const projectGroups = [['research', 'AI 安全与数字取证'], ['tools', '安�
 const projects = `<section class="page-intro"><h1>项目</h1><p>从研究问题出发，把思考落到工具与实践中。</p></section><section aria-label="MemoryAI 代表作品">${featuredProject()}</section>${projectGroups.map(([key, label]) => `<section class="project-group" aria-labelledby="group-${key}"><div class="section-heading"><h2 id="group-${key}">${label}</h2></div>${projectRows(site.projects.filter(p => p.group === key && p.repo !== 'MemoryAI-Forensics-Showcase'))}</section>`).join('')}<p class="project-note">MemoryAI Forensics 为公开展示仓库；CPR Excel Companion 为实验性项目。适用范围、安装方式与兼容版本以各仓库说明为准。Xiaomi Photo Recovery 提取仍可访问的缓存媒体，不能恢复已覆盖的数据。</p>`;
 const categories = [...new Set(site.posts.map(p => p.category))];
 const articles = `<section class="page-intro"><h1>研究笔记</h1><p>记录研究、实验与证据，也记录尚待解答的问题。</p></section><div class="filters" role="group" aria-label="按文章方向筛选"><button type="button" data-filter="all" aria-pressed="true">全部</button>${categories.map(c => `<button type="button" data-filter="${escape(c)}" aria-pressed="false">${escape(c)}</button>`).join('')}</div><p class="sr-only" id="filter-status" aria-live="polite">显示 ${site.posts.length} 篇文章</p>${postRows(site.posts, true)}`;
-const about = `<section class="page-intro"><h1>关于</h1><p>${escape(site.name)} / ${escape(site.username)}</p></section><div class="about-content"><p class="about-lead">AI 安全研究、取证自动化与安全工具开发。关注系统的信任边界，也关注结论背后的证据。</p><section><h2>正在研究的问题</h2><dl class="about-directions"><div><dt>AI 安全</dt><dd>外部文档、工具与 Skill 如何影响 Agent 的决策？哪些输出能被实际执行结果验证？</dd></div><div><dt>数字取证</dt><dd>如何把内存分析、证据交叉验证与报告组织串成可复盘的调查流程？</dd></div><div><dt>工具开发</dt><dd>如何把研究中的重复步骤做成可使用、可检查、边界清楚的工具？</dd></div></dl></section><section><h2>开源安全研究</h2><p>向 Fastify 和 Trigger.dev 报告的漏洞已获公开 CVE 编号。向 rusqlite 报告的两项问题已在 0.44.0 版本修复。</p><a class="text-link" href="./index.html#security-research">查看公开公告与修复记录${arrow()}</a></section><section><h2>公开作品</h2><p>MemoryAI 展示内存取证平台的界面与技术设计；LLM Security Research 整理研究案例；ShadowProbe、媒体缓存提取工具与 AWD 工具包把具体问题落实为工具。</p><a class="text-link" href="./projects.html">查看全部项目${arrow()}</a></section><section><h2>研究记录的方法</h2><p>区分观察、推断与尚未验证的结论。记录适用版本、复现条件与证据来源；模型生成的日志或回答，需要与真实工具执行结果分开判断。</p><p>网站保留历史研究文章及其原文、修订记录。文章的测试时间与适用范围以正文和来源说明为准，网站更新不代表技术结论已重新验证。</p></section><section><h2>交流</h2><p>欢迎通过相关项目的 GitHub Issues 交流使用反馈、研究问题与改进建议。</p>${external(github, '访问 GitHub 主页', 'text-link')}</section></div>`;
+const about = `<section class="page-intro"><h1>关于</h1><p>${escape(site.name)} / ${escape(site.username)}</p></section><div class="about-content"><p class="about-lead">AI 安全研究、漏洞研究、取证自动化与安全工具开发。关注系统的信任边界，也关注结论背后的证据。</p><section><h2>正在研究的问题</h2><dl class="about-directions"><div><dt>AI 安全</dt><dd>外部文档、工具与 Skill 如何影响 Agent 的决策？哪些输出能被实际执行结果验证？</dd></div><div><dt>数字取证</dt><dd>如何把内存分析、证据交叉验证与报告组织串成可复盘的调查流程？</dd></div><div><dt>工具开发</dt><dd>如何把研究中的重复步骤做成可使用、可检查、边界清楚的工具？</dd></div></dl></section><section><h2>开源安全研究</h2><p>向 Fastify 和 Trigger.dev 报告的漏洞已获公开 CVE 编号。FastGPT、Twenty 和 @passwordless-id/webauthn 已发布相关安全公告。向 rusqlite 报告的两项问题已在 0.44.0 版本修复。</p><a class="text-link" href="./index.html#security-research">查看公开公告与修复记录${arrow()}</a></section><section><h2>公开作品</h2><p>MemoryAI 展示内存取证平台的界面与技术设计；LLM Security Research 整理研究案例；ShadowProbe、媒体缓存提取工具与 AWD 工具包把具体问题落实为工具。</p><a class="text-link" href="./projects.html">查看全部项目${arrow()}</a></section><section><h2>研究记录的方法</h2><p>区分观察、推断与尚未验证的结论。记录适用版本、复现条件与证据来源；模型生成的日志或回答，需要与真实工具执行结果分开判断。</p><p>网站保留历史研究文章及其原文、修订记录。文章的测试时间与适用范围以正文和来源说明为准，网站更新不代表技术结论已重新验证。</p></section><section><h2>交流</h2><p>欢迎通过相关项目的 GitHub Issues 交流使用反馈、研究问题与改进建议。</p>${external(github, '访问 GitHub 主页', 'text-link')}</section></div>`;
 
 await mkdir(path.join(out, 'articles'), { recursive: true });
 await cp(path.join(root, 'assets'), path.join(out, 'assets'), { recursive: true });
-for (const [file, title, active, body] of [['index.html', 'nullinject · AI 安全研究与数字取证', 'home', home], ['projects.html', '项目', 'projects', projects], ['articles.html', '研究笔记', 'articles', articles], ['about.html', '关于', 'about', about]]) {
+for (const [file, title, active, body] of [['index.html', 'nullinject · AI 安全、漏洞研究与数字取证', 'home', home], ['projects.html', '项目', 'projects', projects], ['articles.html', '研究笔记', 'articles', articles], ['about.html', '关于', 'about', about]]) {
   await writeFile(path.join(out, file), shell({ title, active, body, pagePath: file === 'index.html' ? '/' : `/${file}` }));
 }
 
